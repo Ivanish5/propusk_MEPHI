@@ -39,7 +39,7 @@ function parseTextArray(v) {
 //   состоянии — следующие запросы висят ~20 с и обрываются ECONNRESET;
 // - max_lifetime / idle_timeout — не держать соединения дольше 60 с:
 //   прокси облачных БД периодически убивает долгоживущие коннекты.
-const internal = postgres(url, {
+const internalOptions = {
   prepare: false,
   fetch_types: false,
   max_lifetime: 60,
@@ -58,26 +58,47 @@ const internal = postgres(url, {
     },
   },
   ...opts,
-});
+};
+
+let internal = postgres(url, internalOptions);
+const createPool = () => postgres(url, internalOptions);
 
 // Явная типизация text[] для параметров: sql`... values (${textArray(zones)})`
 export const textArray = (value) => internal.types.text_array(value);
 
 // Прокси-блок ECONNRESET: если прокси БД всё же убил соединение из пула,
-// повторяем запрос на свежем коннекте (до 2 раз). Применимо только к
-// сетевым обрывам; SQL-ошибки пробрасываются как есть.
-const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED']);
+// повторяем запрос на свежем коннекте (до 2 раз). QUERY_TIMEOUT ловит и
+// безмолвные зависания (пакеты уходят в мёртвый сокет без RST) — тогда
+// пересоздаём весь пул, чтобы не утекали занятые слоты. SQL-ошибки
+// пробрасываются как есть.
+const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'QUERY_TIMEOUT']);
+const QUERY_TIMEOUT_MS = 15000;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function runWithTimeout(q) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`Query timeout after ${QUERY_TIMEOUT_MS}ms`), { code: 'QUERY_TIMEOUT' })), QUERY_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  q.catch(() => {}); // гасим поздний reject, если победил таймаут
+  return Promise.race([q, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function query(strings, ...args) {
   for (let attempt = 0; ; attempt++) {
+    const pool = internal;
     try {
-      return await internal(strings, ...args);
+      return await runWithTimeout(pool(strings, ...args));
     } catch (e) {
       if (attempt >= 2 || !RETRYABLE.has(e?.code)) throw e;
+      if (e.code === 'QUERY_TIMEOUT' && internal === pool) {
+        internal = createPool();
+        pool.end({ timeout: 2 }).catch(() => {});
+      }
       await sleep(200 * (attempt + 1));
     }
   }
