@@ -1,9 +1,7 @@
 // Сидер демо-данных. Запуск: node scripts/seed.mjs
 // Требует DATABASE_URL в окружении (см. README). Повторный запуск идемпотентен.
 import bcrypt from 'bcryptjs';
-import postgres from 'postgres';
-
-const sql = postgres(process.env.DATABASE_URL, { prepare: false });
+import sql from '../src/lib/db.js';
 
 const USERS = [
   ['operator', 'operator123', 'Оператор Бюро пропусков', 'operator'],

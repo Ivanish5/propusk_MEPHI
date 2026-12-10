@@ -1,9 +1,79 @@
 import postgres from 'postgres';
 
-// prepare: false — обязательно для Supabase (транзакционный пулер pgbouncer)
-const sql = postgres(process.env.DATABASE_URL, {
+// postgres.js не понимает параметр sslmode в строке подключения (обрыв TLS
+// на Neon/Supabase), поэтому выносим его в опцию ssl и чистим URL.
+function normalize(url) {
+  const u = new URL(url);
+  const needSsl = ['require', 'verify-ca', 'verify-full'].includes(u.searchParams.get('sslmode'));
+  u.search = '';
+  return [u.toString(), needSsl ? { ssl: { rejectUnauthorized: false } } : {}];
+}
+
+const [url, opts] = normalize(process.env.DATABASE_URL);
+
+// Парсер литерала массива PostgreSQL ("{A,B,\"C,1\"}") — fetch_types:false
+// отключает встроенный разбор text[], возвращая сырой текст.
+function parseTextArray(v) {
+  if (v === '{}' || v === '') return [];
+  const inner = v.slice(1, -1);
+  const out = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (inQ) {
+      if (c === '\\') cur += inner[++i];
+      else if (c === '"') inQ = false;
+      else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ',') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+// Параметры подключения под облачный PostgreSQL (Neon/Supabase):
+// - prepare: false — обязательно для пулеров соединений (transaction mode);
+// - fetch_types: false — не запрашивать каталог типов после подключения:
+//   на Neon служебный запрос каталога оставляет соединение в битом
+//   состоянии — следующие запросы висят ~20 с и обрываются ECONNRESET;
+// - max_lifetime / idle_timeout — не держать соединения дольше 60 с:
+//   прокси облачных БД периодически убивает долгоживущие коннекты.
+const internal = postgres(url, {
   prepare: false,
+  fetch_types: false,
+  max_lifetime: 60,
+  idle_timeout: 20,
   max: 10,
+  debug: process.env.DB_DEBUG ? console.log : undefined,
+  types: {
+    // text[] (OID 1009) — зоны доступа карт (cards.zones)
+    text_array: { to: 1009, from: [1009], parse: parseTextArray },
+  },
+  ...opts,
 });
 
-export default sql;
+// Прокси-блок ECONNRESET: если прокси БД всё же убил соединение из пула,
+// повторяем запрос на свежем коннекте (до 2 раз). Применимо только к
+// сетевым обрывам; SQL-ошибки пробрасываются как есть.
+const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED']);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function query(strings, ...args) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await internal(strings, ...args);
+    } catch (e) {
+      if (attempt >= 2 || !RETRYABLE.has(e?.code)) throw e;
+      await sleep(200 * (attempt + 1));
+    }
+  }
+}
+
+// Совместимость с postgres.js: tagged-шаблон используется во всех маршрутах.
+query.end = (...args) => internal.end(...args);
+
+export default query;
