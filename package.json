@@ -1,0 +1,19 @@
+{
+  "name": "ep-mifi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Электронный пропуск МИФИ — информационная система учёта пропусков (практическое задание №2)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "seed": "node scripts/seed.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "next": "^14.2.33",
+    "postgres": "^3.4.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

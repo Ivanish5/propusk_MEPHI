@@ -1,0 +1,369 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+const TABS = [
+  ['import', 'Импорт событий'],
+  ['persons', 'Люди и карты'],
+  ['guests', 'Гостевые заявки'],
+  ['queue', 'Очередь СКУД'],
+  ['discrepancies', 'Отчёт расхождений'],
+  ['journal', 'Журнал'],
+  ['skud', 'Состояние СКУД'],
+];
+
+const FOUNDATION_RU = {
+  active: ['действует', 'ok'],
+  expelled: ['отчислен', 'bad'],
+  fired: ['уволен', 'bad'],
+  graduated: ['выпуск', 'neutral'],
+  on_leave: ['академический', 'warn'],
+};
+const CATEGORY_RU = { student: 'студент', employee: 'сотрудник', guest: 'гость' };
+
+// postgres.js отдаёт date как Date -> JSON сериализует в ISO со сдвигом часового пояса
+function fmtDate(v) {
+  if (!v) return '—';
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+
+export default function OperatorPage() {
+  const router = useRouter();
+  const [user, setUser] = useState(null);
+  const [tab, setTab] = useState('import');
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => setUser(d.user))
+      .catch(() => router.replace('/login'));
+  }, [router]);
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.replace('/login');
+  }
+
+  return (
+    <>
+      <div className="topbar">
+        <div className="brand">ЭП МИФИ · Кабинет оператора бюро пропусков</div>
+        <div className="who">
+          <span>{user?.full_name} (оператор)</span>
+          <button onClick={logout}>Выйти</button>
+        </div>
+      </div>
+      <div className="wrap">
+        <div className="tabs">
+          {TABS.map(([id, name]) => (
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{name}</button>
+          ))}
+        </div>
+        {tab === 'import' && <ImportTab />}
+        {tab === 'persons' && <PersonsTab />}
+        {tab === 'guests' && <GuestsTab />}
+        {tab === 'queue' && <QueueTab />}
+        {tab === 'discrepancies' && <DiscrepanciesTab />}
+        {tab === 'journal' && <JournalTab />}
+        {tab === 'skud' && <SkudTab />}
+        <div className="footer-note">ЭП МИФИ · версия 1.0.0 · требования R-01–R-06, R-08–R-10</div>
+      </div>
+    </>
+  );
+}
+
+// ---------- Импорт событий (R-01, R-02) ----------
+function ImportTab() {
+  const [source, setSource] = useState('hr');
+  const [text, setText] = useState(EXAMPLE_HR);
+  const [msg, setMsg] = useState(null);
+  const [err, setErr] = useState(null);
+
+  useEffect(() => setText(source === 'hr' ? EXAMPLE_HR : EXAMPLE_STUDY), [source]);
+
+  async function submit() {
+    setMsg(null);
+    setErr(null);
+    let events;
+    try {
+      events = JSON.parse(text);
+      if (!Array.isArray(events)) throw new Error('Нужен массив');
+    } catch (e) {
+      setErr(`JSON не разобран: ${e.message}`);
+      return;
+    }
+    const res = await fetch('/api/events/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, events }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setMsg(`Принято событий: ${data.imported}, заблокировано карт: ${data.blocked_cards}`);
+    } else {
+      setErr(data.details ? `${data.error}\n${data.details.join('\n')}` : data.error || `HTTP ${res.status}`);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Загрузка событий из учётных систем</h2>
+      <p className="muted">
+        При утрате основания (увольнение, отчисление, выпуск) пропуск блокируется автоматически,
+        команда уходит в СКУД (R-03). Невалидный пакет отклоняется целиком (AC-2).
+      </p>
+      <label>Источник</label>
+      <select value={source} onChange={(e) => setSource(e.target.value)}>
+        <option value="hr">Кадровая система (приём / увольнение / перевод)</option>
+        <option value="study">Учебная система (зачисление / отчисление / выпуск / академ)</option>
+      </select>
+      <label>События (JSON-массив)</label>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+      <div style={{ marginTop: 10 }}>
+        <button className="btn" onClick={submit}>Загрузить пакет</button>
+      </div>
+      {msg && <div className="msg ok">{msg}</div>}
+      {err && <div className="msg err">{err}</div>}
+    </div>
+  );
+}
+
+const EXAMPLE_HR = `[
+  {"external_id": "emp-002", "full_name": "Петрова Анна Сергеевна", "event_type": "fired", "date": "2026-12-09", "department": "Кафедра №71"}
+]`;
+
+const EXAMPLE_STUDY = `[
+  {"external_id": "stu-003", "full_name": "Сидорова Мария Ивановна", "event_type": "expelled", "date": "2026-12-09", "department": "ФБИУКС"}
+]`;
+
+// ---------- Люди и карты ----------
+function PersonsTab() {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    fetch('/api/persons').then((r) => r.ok && r.json()).then((d) => d && setRows(d.persons));
+  }, []);
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Люди и карты</h2>
+      <table>
+        <thead>
+          <tr><th>ФИО</th><th>Категория</th><th>Подразделение</th><th>Основание</th><th>Карта</th><th>Статус карты</th><th>Зоны</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td>{p.full_name}</td>
+              <td>{CATEGORY_RU[p.category]}</td>
+              <td>{p.department || '—'}</td>
+              <td><span className={`badge ${FOUNDATION_RU[p.foundation_status]?.[1]}`}>{FOUNDATION_RU[p.foundation_status]?.[0]}</span></td>
+              <td>{p.card_number || '—'}</td>
+              <td>
+                {p.card_status
+                  ? <span className={`badge ${p.card_status === 'active' ? 'ok' : 'bad'}`}>{p.card_status === 'active' ? 'действует' : 'заблокирована'}</span>
+                  : '—'}
+              </td>
+              <td>{p.zones?.join(', ') || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- Гостевые заявки (R-06) ----------
+function GuestsTab() {
+  const [rows, setRows] = useState([]);
+  const load = () => fetch('/api/guests').then((r) => r.ok && r.json()).then((d) => d && setRows(d.requests));
+  useEffect(() => { load(); }, []);
+
+  async function decide(id, action) {
+    await fetch(`/api/guests/${id}/${action}`, { method: 'POST' });
+    load();
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Заявки на гостевые пропуска</h2>
+      <table>
+        <thead>
+          <tr><th>Гость</th><th>Дата визита</th><th>Корпус</th><th>Принимающий</th><th>Подал</th><th>Статус</th><th></th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{r.guest_name}</td>
+              <td>{fmtDate(r.visit_date)}</td>
+              <td>{r.building}</td>
+              <td>{r.host_name}</td>
+              <td>{r.created_by}</td>
+              <td><span className={`badge ${{ pending: 'warn', approved: 'ok', rejected: 'bad' }[r.status]}`}>{{ pending: 'ожидает', approved: 'одобрена', rejected: 'отклонена' }[r.status]}</span></td>
+              <td>
+                {r.status === 'pending' && (
+                  <>
+                    <button className="btn small" onClick={() => decide(r.id, 'approve')}>Одобрить</button>{' '}
+                    <button className="btn small secondary" onClick={() => decide(r.id, 'reject')}>Отклонить</button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">При одобрении создаётся карта G-XXXXX, действующая только в дату визита (AC-4).</p>
+    </div>
+  );
+}
+
+// ---------- Очередь команд СКУД (R-03, NFR-02) ----------
+function QueueTab() {
+  const [rows, setRows] = useState([]);
+  const load = () => fetch('/api/queue').then((r) => r.ok && r.json()).then((d) => d && setRows(d.commands));
+  useEffect(() => { load(); }, []);
+
+  async function retry() {
+    await fetch('/api/queue', { method: 'POST' });
+    load();
+  }
+
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Очередь команд в СКУД</h2>
+      <button className="btn secondary" onClick={retry}>Повторить неподтверждённые</button>
+      <table style={{ marginTop: 10 }}>
+        <thead>
+          <tr><th>Когда</th><th>Карта</th><th>Владелец</th><th>Команда</th><th>Статус</th><th>Попыток</th><th>Ответ СКУД</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((c) => (
+            <tr key={c.id}>
+              <td>{new Date(c.created_at).toLocaleString('ru-RU')}</td>
+              <td>{c.card_number}</td>
+              <td>{c.full_name}</td>
+              <td>{{ issue: 'выдача', block: 'блокировка' }[c.command_type]}</td>
+              <td><span className={`badge ${{ confirmed: 'ok', failed: 'bad', pending: 'warn' }[c.status]}`}>{{ confirmed: 'подтверждена', failed: 'ошибка', pending: 'в очереди' }[c.status]}</span></td>
+              <td>{c.attempts}</td>
+              <td className="muted">{c.last_response || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- Отчёт расхождений (R-08) ----------
+function DiscrepanciesTab() {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    fetch('/api/discrepancies').then((r) => r.ok && r.json()).then(setData);
+  }, []);
+  if (!data) return <div className="card muted">Загрузка…</div>;
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Отчёт расхождений (R-08)</h2>
+      <p className="muted">Найдено расхождений: {data.total}. Сформирован {new Date(data.generated_at).toLocaleString('ru-RU')}.</p>
+      <h2>Карты без действующего основания</h2>
+      <table>
+        <thead>
+          <tr><th>Карта</th><th>Владелец</th><th>Категория</th><th>Основание</th><th>ЭП</th><th>СКУД</th><th>Причина блокировки</th></tr>
+        </thead>
+        <tbody>
+          {data.no_foundation.map((r) => (
+            <tr key={r.card_number}>
+              <td>{r.card_number}</td>
+              <td>{r.full_name}</td>
+              <td>{CATEGORY_RU[r.category]}</td>
+              <td><span className={`badge ${FOUNDATION_RU[r.foundation_status]?.[1]}`}>{FOUNDATION_RU[r.foundation_status]?.[0]}</span></td>
+              <td><span className={`badge ${r.ep_status === 'active' ? 'ok' : 'bad'}`}>{r.ep_status}</span></td>
+              <td>{r.skud_active === null ? <span className="badge warn">нет данных</span> : <span className={`badge ${r.skud_active ? 'ok' : 'bad'}`}>{r.skud_active ? 'активна' : 'заблокирована'}</span>}</td>
+              <td className="muted">{r.block_reason || '—'}</td>
+            </tr>
+          ))}
+          {data.no_foundation.length === 0 && <tr><td colSpan="7" className="muted">Расхождений не найдено</td></tr>}
+        </tbody>
+      </table>
+      <h2>Карты только в СКУД (неизвестны ЭП)</h2>
+      <table>
+        <thead>
+          <tr><th>Карта</th><th>Статус в СКУД</th><th>Обновлено</th></tr>
+        </thead>
+        <tbody>
+          {data.skud_only.map((r) => (
+            <tr key={r.card_number}>
+              <td>{r.card_number}</td>
+              <td><span className={`badge ${r.active ? 'ok' : 'bad'}`}>{r.active ? 'активна' : 'заблокирована'}</span></td>
+              <td>{new Date(r.updated_at).toLocaleString('ru-RU')}</td>
+            </tr>
+          ))}
+          {data.skud_only.length === 0 && <tr><td colSpan="3" className="muted">Расхождений не найдено</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- Журнал (R-09) ----------
+function JournalTab() {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    fetch('/api/journal').then((r) => r.ok && r.json()).then((d) => d && setRows(d.journal));
+  }, []);
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Журнал действий с пропусками (R-09)</h2>
+      <table>
+        <thead>
+          <tr><th>Время</th><th>Актор</th><th>Действие</th><th>Объект</th><th>Основание</th><th>Детали</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((j) => (
+            <tr key={j.id}>
+              <td>{new Date(j.at).toLocaleString('ru-RU')}</td>
+              <td>{j.actor}</td>
+              <td><code>{j.action}</code></td>
+              <td className="muted">{[j.entity, j.entity_id].filter(Boolean).join(' / ') || '—'}</td>
+              <td>{j.reason || '—'}</td>
+              <td className="muted">{j.details || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- Состояние СКУД (прозрачность демо) ----------
+function SkudTab() {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    fetch('/api/skud/state').then((r) => r.ok && r.json()).then((d) => d && setRows(d.skud_cards));
+  }, []);
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Состояние карт на стороне эмулятора СКУД</h2>
+      <table>
+        <thead>
+          <tr><th>Карта</th><th>Статус</th><th>Обновлено</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.card_number}>
+              <td>{r.card_number}</td>
+              <td><span className={`badge ${r.active ? 'ok' : 'bad'}`}>{r.active ? 'активна' : 'заблокирована'}</span></td>
+              <td>{new Date(r.updated_at).toLocaleString('ru-RU')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
