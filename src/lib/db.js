@@ -47,11 +47,21 @@ const internal = postgres(url, {
   max: 10,
   debug: process.env.DB_DEBUG ? console.log : undefined,
   types: {
-    // text[] (OID 1009) — зоны доступа карт (cards.zones)
-    text_array: { to: 1009, from: [1009], parse: parseTextArray },
+    // text[] (OID 1009) — зоны доступа карт (cards.zones).
+    // serialize: fetch_types:false оставляет typeArrayMap пустым, поэтому
+    // JS-массив в параметре превратился бы в строку — сериализуем сами.
+    text_array: {
+      to: 1009,
+      from: [1009],
+      serialize: (v) => '{' + (Array.isArray(v) ? v : [v]).map((x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join(',') + '}',
+      parse: parseTextArray,
+    },
   },
   ...opts,
 });
+
+// Явная типизация text[] для параметров: sql`... values (${textArray(zones)})`
+export const textArray = (value) => internal.type.text_array(value);
 
 // Прокси-блок ECONNRESET: если прокси БД всё же убил соединение из пула,
 // повторяем запрос на свежем коннекте (до 2 раз). Применимо только к

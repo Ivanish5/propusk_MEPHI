@@ -1,4 +1,5 @@
 import { sendSkudCommand } from './skud';
+import { textArray } from './db';
 
 // ---- Журнал действий (R-09) ----
 export async function journal(sql, { actor, action, entity = null, entityId = null, reason = null, details = null }) {
@@ -58,7 +59,7 @@ export async function processSkudCommand(sql, commandId, baseUrl) {
 export async function issueCard(sql, { personId, cardNumber, zones, actor, baseUrl }) {
   const [card] = await sql`
     insert into cards (card_number, person_id, zones, status)
-    values (${cardNumber}, ${personId}, ${zones}, 'active')
+    values (${cardNumber}, ${personId}, ${textArray(zones)}, 'active')
     returning *
   `;
   const result = await queueSkudCommand(sql, card, 'issue', baseUrl);
