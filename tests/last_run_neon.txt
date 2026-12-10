@@ -1,0 +1,16 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\ivis2\AppData\Local\uv\cache\builds-v0\.tmpUVcHOT\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\ivis2\OneDrive\Документы\kimi\tasks\2026-12-10\21-38-26-63d67618\ep-mifi
+collecting ... collected 18 items
+
+tests/test_api.py::test_t01_login_ok PASSED                              [  5%]
+tests/test_api.py::test_t02_login_wrong_password PASSED                  [ 11%]
+tests/test_api.py::test_t03_no_session PASSED                            [ 16%]
+tests/test_api.py::test_t04_guard_cannot_import PASSED                   [ 22%]
+tests/test_api.py::test_t05_guard_cannot_approve PASSED                  [ 27%]
+tests/test_api.py::test_t06_import_fired_blocks_cards FAILED             [ 33%]
+tests/test_api.py::test_t07_access_denied_for_fired PASSED               [ 38%]
+tests/test_api.py::test_t08_import_invalid_rejected_atomic FAILED        [ 44%]
+tests/test_api.py::test_t09_import_validation_messages PASSED            [ 50%]
+tests/test_api.py::test_t10_guest_lifecycle 

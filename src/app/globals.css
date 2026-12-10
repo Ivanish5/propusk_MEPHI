@@ -111,3 +111,22 @@ label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12.5
 
 .muted { color: var(--muted); }
 .footer-note { color: var(--muted); font-size: 12px; margin: 30px 0 10px; text-align: center; }
+
+/* --- Аватары, модальный редактор карты, загрузка файлов --- */
+.avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); display: block; }
+.avatar.lg { width: 72px; height: 72px; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: #f4f8ff; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(12, 26, 52, .45); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal { background: #fff; border-radius: 12px; padding: 22px 24px; width: 500px; max-width: 92vw; max-height: 86vh; overflow: auto; box-shadow: 0 14px 44px rgba(0, 0, 0, .28); }
+.modal h3 { margin-top: 0; }
+.modal .form-row { margin-bottom: 14px; }
+.modal .form-row > label { font-weight: 600; font-size: 12.5px; display: block; margin-bottom: 5px; }
+.zone-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.zone-chip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-size: 13px; user-select: none; background: #fff; }
+.zone-chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.modal-actions { display: flex; gap: 10px; margin-top: 8px; }
+.person-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.person-head .meta { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.file-row { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.file-row input[type="file"] { font-size: 13px; border: none; padding: 0; }

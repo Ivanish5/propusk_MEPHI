@@ -1,0 +1,11 @@
+{
+  "system": "Кадровая система МИФИ",
+  "export_type": "fired",
+  "exported_at": "2026-12-09T17:05:00+03:00",
+  "comment": "Приказ об увольнении №214-лс от 09.12.2026. Пропуска блокируются автоматически (R-03).",
+  "events": [
+    {"external_id": "emp-005", "full_name": "Волков Андрей Николаевич", "event_type": "fired", "date": "2026-12-09", "department": "Учебное управление"},
+    {"external_id": "emp-009", "full_name": "Козлов Артём Олегович", "event_type": "fired", "date": "2026-12-09", "department": "Инженерная служба"},
+    {"external_id": "emp-013", "full_name": "Белов Александр Дмитриевич", "event_type": "fired", "date": "2026-12-09", "department": "Пресс-служба"}
+  ]
+}

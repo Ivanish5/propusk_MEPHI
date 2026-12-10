@@ -1,0 +1,9 @@
+{
+  "system": "Учебная система (деcanat)",
+  "export_type": "enrolled",
+  "exported_at": "2026-12-02T10:00:00+03:00",
+  "events": [
+    {"external_id": "stu-101", "full_name": "Медведев Данила Игоревич", "event_type": "enrolled", "date": "2026-12-02", "department": "ФБИУКС, группа Б24-101"},
+    {"external_id": "stu-102", "full_name": "Зайцева Полина Артёмовна", "event_type": "enrolled", "date": "2026-12-02", "department": "КТИ, группа К24-201"}
+  ]
+}

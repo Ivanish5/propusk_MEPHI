@@ -78,7 +78,10 @@ export default function KppPage() {
           {result && (
             <div className="kpp-result">
               {result.person && (
-                <img src={`/api/avatar?seed=${encodeURIComponent(result.card_number)}&name=${encodeURIComponent(result.person.full_name)}`} width="128" height="128" alt="фото" />
+                <img
+                  src={result.person.photo_url || `/api/avatar?seed=${encodeURIComponent(result.card_number)}&name=${encodeURIComponent(result.person.full_name)}`}
+                  width="128" height="128" alt="фото"
+                />
               )}
               <div>
                 <span className={`verdict ${result.allow ? 'allow' : 'deny'}`}>

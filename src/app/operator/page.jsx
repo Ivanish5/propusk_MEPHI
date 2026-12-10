@@ -94,8 +94,10 @@ function ImportTab() {
     setErr(null);
     let events;
     try {
-      events = JSON.parse(text);
-      if (!Array.isArray(events)) throw new Error('Нужен массив');
+      const parsed = JSON.parse(text);
+      // принимаем и голый массив, и объект выгрузки с полем events
+      events = Array.isArray(parsed) ? parsed : parsed?.events;
+      if (!Array.isArray(events)) throw new Error('нужен массив событий или объект с полем events');
     } catch (e) {
       setErr(`JSON не разобран: ${e.message}`);
       return;
@@ -113,19 +115,48 @@ function ImportTab() {
     }
   }
 
+  // Загрузка файла-выгрузки с компьютера: JSON вставляется как есть, CSV разбирается в JSON.
+  async function onFile(e) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setMsg(null);
+    setErr(null);
+    const content = await f.text();
+    if (/\.csv$/i.test(f.name)) {
+      try {
+        const events = parseCsv(content);
+        if (!events.length) throw new Error('нет строк с данными');
+        setText(JSON.stringify(events, null, 2));
+        setMsg(`Файл ${f.name} разобран: ${events.length} событий — проверьте поле и нажмите «Загрузить пакет»`);
+      } catch (ex) {
+        setErr(`CSV не разобран: ${ex.message}`);
+      }
+    } else {
+      setText(content);
+      setMsg(`Файл ${f.name} загружен в поле — проверьте содержимое и нажмите «Загрузить пакет»`);
+    }
+    e.target.value = '';
+  }
+
   return (
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Загрузка событий из учётных систем</h2>
       <p className="muted">
         При утрате основания (увольнение, отчисление, выпуск) пропуск блокируется автоматически,
         команда уходит в СКУД (R-03). Невалидный пакет отклоняется целиком (AC-2).
+        Пакет можно вставить текстом или загрузить файлом (JSON или CSV) с компьютера.
       </p>
       <label>Источник</label>
       <select value={source} onChange={(e) => setSource(e.target.value)}>
         <option value="hr">Кадровая система (приём / увольнение / перевод)</option>
         <option value="study">Учебная система (зачисление / отчисление / выпуск / академ)</option>
       </select>
-      <label>События (JSON-массив)</label>
+      <label>Файл выгрузки</label>
+      <div className="file-row">
+        <input type="file" accept=".json,.csv" onChange={onFile} />
+        <span className="muted" style={{ fontSize: 12.5 }}>JSON-массив или CSV с колонками external_id;full_name;event_type;date;department</span>
+      </div>
+      <label style={{ marginTop: 10 }}>События (JSON-массив)</label>
       <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
       <div style={{ marginTop: 10 }}>
         <button className="btn" onClick={submit}>Загрузить пакет</button>
@@ -134,6 +165,26 @@ function ImportTab() {
       {err && <div className="msg err">{err}</div>}
     </div>
   );
+}
+
+// Разбор CSV-выгрузки: разделитель «;» или «,», колонки в произвольном регистре.
+function parseCsv(content) {
+  const lines = content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) throw new Error('нужна строка заголовка и хотя бы одна строка данных');
+  const delim = lines[0].includes(';') ? ';' : ',';
+  const head = lines[0].split(delim).map((h) => h.trim().toLowerCase().replace(/^﻿/, ''));
+  return lines.slice(1).map((line) => {
+    const cols = line.split(delim).map((c) => c.trim());
+    const o = {};
+    head.forEach((h, i) => { o[h] = cols[i] ?? ''; });
+    return {
+      external_id: o.external_id || o.id || '',
+      full_name: o.full_name || o.fio || o.name || '',
+      event_type: o.event_type || o.type || '',
+      date: o.date || '',
+      department: o.department || o.dept || '',
+    };
+  }).filter((e) => e.external_id || e.full_name);
 }
 
 const EXAMPLE_HR = `[
@@ -145,21 +196,30 @@ const EXAMPLE_STUDY = `[
 ]`;
 
 // ---------- Люди и карты ----------
+// Доступные зоны для профиля карты (R-05). base:campus — зона по умолчанию для всех.
+const ZONES = ['base:campus', 'корпус А', 'корпус Б (Каширское ш., 31)', 'лабораторный корпус', 'общежитие'];
+
+function avatarSrc(p) {
+  return p.photo_url || `/api/avatar?seed=${encodeURIComponent(p.id || p.full_name)}&name=${encodeURIComponent(p.full_name)}`;
+}
+
 function PersonsTab() {
   const [rows, setRows] = useState([]);
-  useEffect(() => {
-    fetch('/api/persons').then((r) => r.ok && r.json()).then((d) => d && setRows(d.persons));
-  }, []);
+  const [editing, setEditing] = useState(null);
+  const load = () => fetch('/api/persons').then((r) => r.ok && r.json()).then((d) => d && setRows(d.persons));
+  useEffect(() => { load(); }, []);
   return (
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Люди и карты</h2>
+      <p className="muted">Нажмите на строку с картой, чтобы открыть редактор: профиль зон (R-05), блокировка и разблокировка.</p>
       <table>
         <thead>
-          <tr><th>ФИО</th><th>Категория</th><th>Подразделение</th><th>Основание</th><th>Карта</th><th>Статус карты</th><th>Зоны</th></tr>
+          <tr><th></th><th>ФИО</th><th>Категория</th><th>Подразделение</th><th>Основание</th><th>Карта</th><th>Статус карты</th><th>Зоны</th></tr>
         </thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id}>
+            <tr key={p.id} className={p.card_id ? 'clickable' : ''} onClick={() => p.card_id && setEditing(p)}>
+              <td><img className="avatar" src={avatarSrc(p)} alt="" /></td>
               <td>{p.full_name}</td>
               <td>{CATEGORY_RU[p.category]}</td>
               <td>{p.department || '—'}</td>
@@ -175,6 +235,74 @@ function PersonsTab() {
           ))}
         </tbody>
       </table>
+      {editing && <CardEditor person={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+    </div>
+  );
+}
+
+// Модальный редактор карты: зоны (R-05), блокировка/разблокировка с командой в СКУД (R-03).
+function CardEditor({ person, onClose, onSaved }) {
+  const [zones, setZones] = useState(person.zones || []);
+  const [status, setStatus] = useState(person.card_status || 'active');
+  const [reason, setReason] = useState(person.block_reason || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  function toggleZone(z) {
+    setZones((cur) => (cur.includes(z) ? cur.filter((x) => x !== z) : [...cur, z]));
+  }
+
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    const res = await fetch(`/api/cards/${person.card_id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zones, status, block_reason: reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (res.ok) onSaved();
+    else setErr(data.error || `HTTP ${res.status}`);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3>Карта {person.card_number}</h3>
+        <div className="person-head">
+          <img className="avatar lg" src={avatarSrc(person)} alt="" />
+          <div className="meta">
+            <div><strong>{person.full_name}</strong></div>
+            <div>{CATEGORY_RU[person.category]}{person.department ? ` · ${person.department}` : ''}</div>
+            <div>Основание: {FOUNDATION_RU[person.foundation_status]?.[0] || person.foundation_status}</div>
+          </div>
+        </div>
+        <div className="form-row">
+          <label>Зоны доступа (R-05)</label>
+          <div className="zone-list">
+            {ZONES.map((z) => (
+              <span key={z} className={`zone-chip ${zones.includes(z) ? 'on' : ''}`} onClick={() => toggleZone(z)}>{z}</span>
+            ))}
+          </div>
+        </div>
+        <div className="form-row">
+          <label>Статус карты</label>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="active">действует</option>
+            <option value="blocked">заблокирована</option>
+          </select>
+        </div>
+        <div className="form-row">
+          <label>Основание (при блокировке/разблокировке попадёт в журнал)</label>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="например: утрата основания / восстановление" style={{ width: '100%' }} />
+        </div>
+        {err && <div className="msg err">{err}</div>}
+        <div className="modal-actions">
+          <button className="btn" onClick={save} disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить'}</button>
+          <button className="btn secondary" onClick={onClose}>Отмена</button>
+        </div>
+      </div>
     </div>
   );
 }

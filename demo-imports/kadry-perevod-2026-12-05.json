@@ -1,0 +1,8 @@
+{
+  "system": "Кадровая система МИФИ",
+  "export_type": "transferred",
+  "exported_at": "2026-12-05T14:40:00+03:00",
+  "events": [
+    {"external_id": "emp-004", "full_name": "Кузнецова Ольга Дмитриевна", "event_type": "transferred", "date": "2026-12-05", "department": "Отдел сопровождения контрактов"}
+  ]
+}

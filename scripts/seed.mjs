@@ -1,7 +1,7 @@
 // Сидер демо-данных. Запуск: node scripts/seed.mjs
 // Требует DATABASE_URL в окружении (см. README). Повторный запуск идемпотентен.
 import bcrypt from 'bcryptjs';
-import sql from '../src/lib/db.js';
+import sql, { textArray } from '../src/lib/db.js';
 
 const USERS = [
   ['operator', 'operator123', 'Оператор Бюро пропусков', 'operator'],
@@ -10,17 +10,19 @@ const USERS = [
 ];
 
 // 20 сотрудников (как в AC-1: тестовая выгрузка кадров на 20 увольнений) + 8 студентов
+// Фото-аватары сгенерированы ИИ и лежат в public/avatars.
+// Четвёртый элемент — файл фото; без него используется заглушка с инициалами.
 const EMPLOYEES = [
-  ['emp-001', 'Иванов Иван Иванович', 'Кафедра №71'],
-  ['emp-002', 'Петрова Анна Сергеевна', 'Управление безопасности'],
-  ['emp-003', 'Сидоров Павел Викторович', 'ЦИТ'],
-  ['emp-004', 'Кузнецова Ольга Дмитриевна', 'Отдел кадров'],
-  ['emp-005', 'Волков Андрей Николаевич', 'Учебное управление'],
-  ['emp-006', 'Соколова Татьяна Андреевна', 'Библиотека'],
-  ['emp-007', 'Морозов Денис Сергеевич', 'Кафедра №71'],
-  ['emp-008', 'Лебедева Наталья Павловна', 'Бухгалтерия'],
-  ['emp-009', 'Козлов Артём Олегович', 'Инженерная служба'],
-  ['emp-010', 'Новикова Ирина Владимировна', 'Отдел аспирантуры'],
+  ['emp-001', 'Иванов Иван Иванович', 'Кафедра №71', 'p-emp-001.jpg'],
+  ['emp-002', 'Петрова Анна Сергеевна', 'Управление безопасности', 'p-emp-002.jpg'],
+  ['emp-003', 'Сидоров Павел Викторович', 'ЦИТ', 'p-emp-003.jpg'],
+  ['emp-004', 'Кузнецова Ольга Дмитриевна', 'Отдел кадров', 'p-emp-004.jpg'],
+  ['emp-005', 'Волков Андрей Николаевич', 'Учебное управление', 'p-emp-005.jpg'],
+  ['emp-006', 'Соколова Татьяна Андреевна', 'Библиотека', 'p-emp-006.jpg'],
+  ['emp-007', 'Морозов Денис Сергеевич', 'Кафедра №71', 'p-emp-007.jpg'],
+  ['emp-008', 'Лебедева Наталья Павловна', 'Бухгалтерия', 'p-emp-008.jpg'],
+  ['emp-009', 'Козлов Артём Олегович', 'Инженерная служба', 'p-emp-009.jpg'],
+  ['emp-010', 'Новикова Ирина Владимировна', 'Отдел аспирантуры', 'p-emp-010.jpg'],
   ['emp-011', 'Фёдоров Михаил Семёнович', 'Кафедра №12'],
   ['emp-012', 'Михайлова Юлия Константиновна', 'Деканат ФБИУКС'],
   ['emp-013', 'Белов Александр Дмитриевич', 'Пресс-служба'],
@@ -34,8 +36,8 @@ const EMPLOYEES = [
 ];
 
 const STUDENTS = [
-  ['stu-001', 'Алексеев Дмитрий Павлович', 'ФБИУКС, группа Б21-101'],
-  ['stu-002', 'Борисова София Андреевна', 'ФБИУКС, группа Б21-102'],
+  ['stu-001', 'Алексеев Дмитрий Павлович', 'ФБИУКС, группа Б21-101', 'p-stu-001.jpg'],
+  ['stu-002', 'Борисова София Андреевна', 'ФБИУКС, группа Б21-102', 'p-stu-002.jpg'],
   ['stu-003', 'Сидорова Мария Ивановна', 'ФБИУКС, группа Б22-201'],
   ['stu-004', 'Куликов Артём Денисович', 'ФФФ, группа Ф21-105'],
   ['stu-005', 'Фролова Виктория Сергеевна', 'ИМСЭН, группа И21-301'],
@@ -56,16 +58,16 @@ async function upsertUser(username, password, fullName, role) {
   `;
 }
 
-async function seedPerson(source, externalId, fullName, category, department, cardNumber, zones, inSkud, skudActive) {
+async function seedPerson(source, externalId, fullName, category, department, cardNumber, zones, inSkud, skudActive, photoUrl = null) {
   const [person] = await sql`
-    insert into persons (source, external_id, full_name, category, department, foundation_status)
-    values (${source}, ${externalId}, ${fullName}, ${category}, ${department}, 'active')
-    on conflict (source, external_id) do update set full_name = excluded.full_name
+    insert into persons (source, external_id, full_name, category, department, foundation_status, photo_url)
+    values (${source}, ${externalId}, ${fullName}, ${category}, ${department}, 'active', ${photoUrl})
+    on conflict (source, external_id) do update set full_name = excluded.full_name, photo_url = excluded.photo_url
     returning id
   `;
   await sql`
     insert into cards (card_number, person_id, zones, status)
-    values (${cardNumber}, ${person.id}, ${zones}, 'active')
+    values (${cardNumber}, ${person.id}, ${textArray(zones)}, 'active')
     on conflict (card_number) do nothing
   `;
   if (inSkud) {
@@ -80,11 +82,11 @@ async function seedPerson(source, externalId, fullName, category, department, ca
 console.log('Сидирование ЭП МИФИ…');
 for (const [u, p, n, r] of USERS) await upsertUser(u, p, n, r);
 
-for (const [i, [id, name, dept]] of EMPLOYEES.entries()) {
-  await seedPerson('hr', id, name, 'employee', dept, String(100001 + i), ['base:campus'], true, true);
+for (const [i, [id, name, dept, photo]] of EMPLOYEES.entries()) {
+  await seedPerson('hr', id, name, 'employee', dept, String(100001 + i), ['base:campus'], true, true, photo ? `/avatars/${photo}` : null);
 }
-for (const [i, [id, name, dept]] of STUDENTS.entries()) {
-  await seedPerson('study', id, name, 'student', dept, String(200001 + i), ['base:campus'], true, true);
+for (const [i, [id, name, dept, photo]] of STUDENTS.entries()) {
+  await seedPerson('study', id, name, 'student', dept, String(200001 + i), ['base:campus'], true, true, photo ? `/avatars/${photo}` : null);
 }
 
 // Карта, неизвестная СКУД (демо отчёта расхождений и очереди команд)

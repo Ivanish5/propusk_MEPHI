@@ -1,0 +1,10 @@
+{
+  "system": "Учебная система (decanat)",
+  "export_type": "expelled",
+  "exported_at": "2026-12-08T12:30:00+03:00",
+  "comment": "Приказы об отчислении №118/02 и №119/02 от 08.12.2026. Пропуска блокируются автоматически (R-03).",
+  "events": [
+    {"external_id": "stu-004", "full_name": "Куликов Артём Денисович", "event_type": "expelled", "date": "2026-12-08", "department": "ФФФ, группа Ф21-105"},
+    {"external_id": "stu-005", "full_name": "Фролова Виктория Сергеевна", "event_type": "expelled", "date": "2026-12-08", "department": "ИМСЭН, группа И21-301"}
+  ]
+}
