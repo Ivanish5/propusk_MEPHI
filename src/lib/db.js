@@ -61,7 +61,7 @@ const internal = postgres(url, {
 });
 
 // Явная типизация text[] для параметров: sql`... values (${textArray(zones)})`
-export const textArray = (value) => internal.type.text_array(value);
+export const textArray = (value) => internal.types.text_array(value);
 
 // Прокси-блок ECONNRESET: если прокси БД всё же убил соединение из пула,
 // повторяем запрос на свежем коннекте (до 2 раз). Применимо только к
