@@ -1,18 +1,43 @@
 import postgres from 'postgres';
+import { neon } from '@neondatabase/serverless';
 
-// postgres.js не понимает параметр sslmode в строке подключения (обрыв TLS
-// на Neon/Supabase), поэтому выносим его в опцию ssl и чистим URL.
-function normalize(url) {
-  const u = new URL(url);
-  const needSsl = ['require', 'verify-ca', 'verify-full'].includes(u.searchParams.get('sslmode'));
-  u.search = '';
-  return [u.toString(), needSsl ? { ssl: { rejectUnauthorized: false } } : {}];
-}
+// Два транспорта под два окружения:
+//
+// 1) ЛОКАЛЬНЫЙ PostgreSQL (localhost/127.0.0.1) — postgres.js по «сырому»
+//    протоколу. На локальном маршруте сетевых проблем нет, пул соединений —
+//    самый быстрый вариант. Используется для автотестов и локальной отладки.
+//
+// 2) NEON В ОБЛАКЕ — HTTP API (@neondatabase/serverless) поверх fetch.
+//    Причина: на маршруте от этой машины к eu-central-1.aws.neon.tech
+//    DPI/шейпер молча душит TLS-потоки postgres.js — чем больше ответ, тем
+//    выше вероятность зависания (46 строк с join ≈ 20 КБ не доходили
+//    никогда, 30 строк — за 8,6 с). По HTTPS те же данные приходят за ~0,5 с.
+//    psql с тем же протоколом работал — режется фрагментация TLS-записей
+//    Node, а не адрес назначения.
+//
+//    Важные свойства облачной ветки:
+//    - каждый запрос — с AbortSignal-таймаутом: зависший fetch прерывается,
+//      иначе он навсегда занимает слот keep-alive пула и сервер «задыхается»
+//      (снежный ком таймаутов);
+//    - повторять бездумно можно ТОЛЬКО чтение — если ответ записи потерялся
+//      в сети, запрос на самом деле выполнился, и повтор испортит данные
+//      (duplicate key, двойная выдача карты). SELECT повторяем до 5 раз,
+//      запись — одна попытка: при обрыве маршрут вернёт 500, но состояние
+//      БД останется целым. Атомарные guard'ы в маршрутах
+//      (update ... where status='pending' returning) делают повторные
+//      попытки клиента безопасными.
 
-const [url, opts] = normalize(process.env.DATABASE_URL);
+const url = process.env.DATABASE_URL;
+const host = (() => {
+  try {
+    return new URL(url.replace(/^postgres(ql)?:\/\//, 'http://')).hostname;
+  } catch {
+    return '';
+  }
+})();
+const isLocal = ['localhost', '127.0.0.1', '::1'].includes(host);
 
-// Парсер литерала массива PostgreSQL ("{A,B,\"C,1\"}") — fetch_types:false
-// отключает встроенный разбор text[], возвращая сырой текст.
+// ---- парсер литерала text[] ("{A,B,\"C,1\"}") для postgres.js ----
 function parseTextArray(v) {
   if (v === '{}' || v === '') return [];
   const inner = v.slice(1, -1);
@@ -32,81 +57,83 @@ function parseTextArray(v) {
   return out;
 }
 
-// Параметры подключения под облачный PostgreSQL (Neon/Supabase):
-// - prepare: false — обязательно для пулеров соединений (transaction mode);
-// - fetch_types: false — не запрашивать каталог типов после подключения:
-//   на Neon служебный запрос каталога оставляет соединение в битом
-//   состоянии — следующие запросы висят ~20 с и обрываются ECONNRESET;
-// - max_lifetime / idle_timeout — не держать соединения дольше 60 с:
-//   прокси облачных БД периодически убивает долгоживущие коннекты.
-const internalOptions = {
-  prepare: false,
-  fetch_types: false,
-  max_lifetime: 60,
-  idle_timeout: 20,
-  max: 10,
-  debug: process.env.DB_DEBUG ? console.log : undefined,
-  types: {
-    // text[] (OID 1009) — зоны доступа карт (cards.zones).
-    // serialize: fetch_types:false оставляет typeArrayMap пустым, поэтому
-    // JS-массив в параметре превратился бы в строку — сериализуем сами.
-    text_array: {
-      to: 1009,
-      from: [1009],
-      serialize: (v) => '{' + (Array.isArray(v) ? v : [v]).map((x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join(',') + '}',
-      parse: parseTextArray,
+// ---- text[] сериализуется по-разному: массив для HTTP-драйвера,
+// ---- кастомный тип для postgres.js (fetch_types:false не разбирает массивы)
+let textArrayImpl = (value) => (Array.isArray(value) ? value : [value]);
+export const textArray = (value) => textArrayImpl(value);
+
+let query;
+
+if (isLocal) {
+  const internalLocal = postgres(url, {
+    // postgres.js не понимает sslmode в строке подключения — выносим в опцию.
+    ...(url.includes('sslmode=require') ? { ssl: { rejectUnauthorized: false } } : {}),
+    prepare: false,
+    fetch_types: false,
+    types: {
+      text_array: {
+        to: 1009,
+        from: [1009],
+        serialize: (v) =>
+          '{' +
+          (Array.isArray(v) ? v : [v])
+            .map((x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"')
+            .join(',') +
+          '}',
+        parse: parseTextArray,
+      },
     },
-  },
-  ...opts,
-};
-
-// Реестр типов (для textArray) — подключение создаётся лениво и не используется.
-const internal = postgres(url, internalOptions);
-const createPool = () => postgres(url, internalOptions);
-
-// Явная типизация text[] для параметров: sql`... values (${textArray(zones)})`
-export const textArray = (value) => internal.types.text_array(value);
-
-// Одноразовые соединения: некоторые промежуточные сети/DPI молча рвут
-// долгоживущие TLS-потоки к облачной БД через 1-2 запроса — пул в таких
-// условиях превращается в рулетку. Новое короткое соединение на каждый
-// запрос + таймаут и повтор (до 2 раз) на свежем коннекте дают стабильный
-// результат в любой сети; цена — один TLS-хендшейк на запрос (~50-100 мс
-// на здоровом маршруте). QUERY_TIMEOUT ловит безмолвные зависания (пакеты
-// уходят в мёртвый сокет без RST). SQL-ошибки пробрасываются как есть.
-const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'QUERY_TIMEOUT']);
-const QUERY_TIMEOUT_MS = Number(process.env.DB_QUERY_TIMEOUT_MS || 8000);
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function runWithTimeout(q) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error(`Query timeout after ${QUERY_TIMEOUT_MS}ms`), { code: 'QUERY_TIMEOUT' })), QUERY_TIMEOUT_MS);
-    timer.unref?.();
   });
-  q.catch(() => {}); // гасим поздний reject, если победил таймаут
-  return Promise.race([q, timeout]).finally(() => clearTimeout(timer));
-}
+  query = internalLocal;
+  textArrayImpl = (value) => internalLocal.types.text_array(Array.isArray(value) ? value : [value]);
+} else {
+  const driver = neon(url, { fetchConnectionCache: true });
 
-async function query(strings, ...args) {
-  for (let attempt = 0; ; attempt++) {
-    const pool = createPool();
-    try {
-      const result = await runWithTimeout(pool(strings, ...args));
-      pool.end({ timeout: 2 }).catch(() => {});
-      return result;
-    } catch (e) {
-      pool.end({ timeout: 2 }).catch(() => {});
-      if (attempt >= 2 || !RETRYABLE.has(e?.code)) throw e;
-      await sleep(200 * (attempt + 1));
+  const QUERY_TIMEOUT_MS = Number(process.env.DB_QUERY_TIMEOUT_MS || 12000);
+  const MAX_ATTEMPTS_READ = 5;
+  // Записи по умолчанию — одна попытка (безопасность данных веб-маршрутов).
+  // Идемпотентные пакетные инструменты (сидер) могут поднять через env.
+  const MAX_ATTEMPTS_WRITE = Number(process.env.DB_WRITE_ATTEMPTS || 1);
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const toParameterized = (strings, values) => {
+    let text = strings[0];
+    for (let i = 0; i < values.length; i++) text += `$${i + 1}` + strings[i + 1];
+    return [text, values];
+  };
+
+  const isPgError = (e) =>
+    typeof e?.code === 'string' && e.code.length === 5 && /^[0-9A-Z]{5}$/.test(e.code);
+
+  const isReadQuery = (strings) => /^\s*(select|with|show|explain)\b/i.test(strings[0]);
+
+  const run = async (strings, values) => {
+    const [text, params] = toParameterized(strings, values);
+    const maxAttempts = isReadQuery(strings) ? MAX_ATTEMPTS_READ : MAX_ATTEMPTS_WRITE;
+    let lastError;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), QUERY_TIMEOUT_MS);
+      timer.unref?.();
+      try {
+        return await driver.query(text, params, { fetchOptions: { signal: ac.signal } });
+      } catch (e) {
+        lastError = e;
+        if (isPgError(e) || attempt === maxAttempts - 1) throw e;
+        // экспоненциальный бэкофф с джиттером: 400, 800, 1600, 3200 мс
+        await sleep(Math.round(400 * 2 ** attempt * (0.7 + Math.random() * 0.6)));
+      } finally {
+        clearTimeout(timer);
+      }
     }
-  }
-}
+    throw lastError;
+  };
 
-// Совместимость с postgres.js: tagged-шаблон используется во всех маршрутах.
-query.end = (...args) => internal.end(...args);
+  query = (strings, ...values) => run(strings, values);
+  // Совместимость: сидер завершается вызовом sql.end() — у HTTP-драйвера
+  // закрывать нечего.
+  query.end = () => Promise.resolve();
+}
 
 export default query;
