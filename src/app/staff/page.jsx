@@ -6,6 +6,9 @@ import { useRouter } from 'next/navigation';
 const STATUS_BADGE = { pending: 'warn', approved: 'ok', rejected: 'bad' };
 const STATUS_RU = { pending: 'на рассмотрении', approved: 'одобрена', rejected: 'отклонена' };
 
+// Места посещения — единый список с зонами доступа (без общежитий: гости в них не ходят).
+const BUILDINGS = ['кампус', 'корпус на Тульской', 'лабораторный корпус'];
+
 // postgres.js отдаёт date как Date -> JSON сериализует в ISO со сдвигом часового пояса
 export function fmtDate(v) {
   if (!v) return '—';
@@ -87,8 +90,11 @@ export default function StaffPage() {
             <input style={{ width: '100%' }} value={form.guest_name} onChange={set('guest_name')} />
             <label>Дата визита</label>
             <input type="date" value={form.visit_date} onChange={set('visit_date')} />
-            <label>Корпус</label>
-            <input style={{ width: '100%' }} value={form.building} onChange={set('building')} placeholder="например: В (Каширское ш., 31)" />
+            <label>Корпус (место визита)</label>
+            <select style={{ width: '100%' }} value={form.building} onChange={set('building')}>
+              <option value="">— выберите место визита —</option>
+              {BUILDINGS.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
             <label>Принимающий</label>
             <input style={{ width: '100%' }} value={form.host_name} onChange={set('host_name')} placeholder="ФИО сотрудника" />
             <div style={{ marginTop: 14 }}>
