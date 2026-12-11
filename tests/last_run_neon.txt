@@ -1,5 +1,6 @@
+Installed 11 packages in 282ms
 ============================= test session starts =============================
-platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\ivis2\AppData\Local\uv\cache\builds-v0\.tmpUVcHOT\Scripts\python.exe
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\ivis2\AppData\Local\uv\cache\builds-v0\.tmpfcn8M8\Scripts\python.exe
 cachedir: .pytest_cache
 rootdir: C:\Users\ivis2\OneDrive\Документы\kimi\tasks\2026-12-10\21-38-26-63d67618\ep-mifi
 collecting ... collected 18 items
@@ -9,8 +10,19 @@ tests/test_api.py::test_t02_login_wrong_password PASSED                  [ 11%]
 tests/test_api.py::test_t03_no_session PASSED                            [ 16%]
 tests/test_api.py::test_t04_guard_cannot_import PASSED                   [ 22%]
 tests/test_api.py::test_t05_guard_cannot_approve PASSED                  [ 27%]
-tests/test_api.py::test_t06_import_fired_blocks_cards FAILED             [ 33%]
+tests/test_api.py::test_t06_import_fired_blocks_cards PASSED             [ 33%]
 tests/test_api.py::test_t07_access_denied_for_fired PASSED               [ 38%]
-tests/test_api.py::test_t08_import_invalid_rejected_atomic FAILED        [ 44%]
+tests/test_api.py::test_t08_import_invalid_rejected_atomic PASSED        [ 44%]
 tests/test_api.py::test_t09_import_validation_messages PASSED            [ 50%]
-tests/test_api.py::test_t10_guest_lifecycle 
+tests/test_api.py::test_t10_guest_lifecycle PASSED                       [ 55%]
+tests/test_api.py::test_t11_guest_request_validation PASSED              [ 61%]
+tests/test_api.py::test_t12_guest_double_approve_conflict PASSED         [ 66%]
+tests/test_api.py::test_t13_unknown_card PASSED                          [ 72%]
+tests/test_api.py::test_t14_active_card_allowed PASSED                   [ 77%]
+tests/test_api.py::test_t15_journal_logs_kpp_views PASSED                [ 83%]
+tests/test_api.py::test_t16_discrepancies PASSED                         [ 88%]
+tests/test_api.py::test_t17_queue_tracks_failed_command PASSED           [ 94%]
+tests/test_api.py::test_summary PASSED                                   [100%]
+
+======================= 18 passed in 142.49s (0:02:22) ========================
+EXIT=0

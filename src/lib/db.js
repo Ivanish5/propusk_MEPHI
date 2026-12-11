@@ -60,19 +60,22 @@ const internalOptions = {
   ...opts,
 };
 
-let internal = postgres(url, internalOptions);
+// Реестр типов (для textArray) — подключение создаётся лениво и не используется.
+const internal = postgres(url, internalOptions);
 const createPool = () => postgres(url, internalOptions);
 
 // Явная типизация text[] для параметров: sql`... values (${textArray(zones)})`
 export const textArray = (value) => internal.types.text_array(value);
 
-// Прокси-блок ECONNRESET: если прокси БД всё же убил соединение из пула,
-// повторяем запрос на свежем коннекте (до 2 раз). QUERY_TIMEOUT ловит и
-// безмолвные зависания (пакеты уходят в мёртвый сокет без RST) — тогда
-// пересоздаём весь пул, чтобы не утекали занятые слоты. SQL-ошибки
-// пробрасываются как есть.
+// Одноразовые соединения: некоторые промежуточные сети/DPI молча рвут
+// долгоживущие TLS-потоки к облачной БД через 1-2 запроса — пул в таких
+// условиях превращается в рулетку. Новое короткое соединение на каждый
+// запрос + таймаут и повтор (до 2 раз) на свежем коннекте дают стабильный
+// результат в любой сети; цена — один TLS-хендшейк на запрос (~50-100 мс
+// на здоровом маршруте). QUERY_TIMEOUT ловит безмолвные зависания (пакеты
+// уходят в мёртвый сокет без RST). SQL-ошибки пробрасываются как есть.
 const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'QUERY_TIMEOUT']);
-const QUERY_TIMEOUT_MS = 15000;
+const QUERY_TIMEOUT_MS = Number(process.env.DB_QUERY_TIMEOUT_MS || 8000);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -90,15 +93,14 @@ function runWithTimeout(q) {
 
 async function query(strings, ...args) {
   for (let attempt = 0; ; attempt++) {
-    const pool = internal;
+    const pool = createPool();
     try {
-      return await runWithTimeout(pool(strings, ...args));
+      const result = await runWithTimeout(pool(strings, ...args));
+      pool.end({ timeout: 2 }).catch(() => {});
+      return result;
     } catch (e) {
+      pool.end({ timeout: 2 }).catch(() => {});
       if (attempt >= 2 || !RETRYABLE.has(e?.code)) throw e;
-      if (e.code === 'QUERY_TIMEOUT' && internal === pool) {
-        internal = createPool();
-        pool.end({ timeout: 2 }).catch(() => {});
-      }
       await sleep(200 * (attempt + 1));
     }
   }
