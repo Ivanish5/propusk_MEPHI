@@ -3,7 +3,7 @@
   "export_type": "hired",
   "exported_at": "2026-12-01T09:15:00+03:00",
   "events": [
-    {"external_id": "emp-101", "full_name": "Романов Сергей Александрович", "event_type": "hired", "date": "2026-12-01", "department": "Кафедра прикладной математики"},
-    {"external_id": "emp-102", "full_name": "Васильева Ксения Павловна", "event_type": "hired", "date": "2026-12-01", "department": "Научно-исследовательский сектор"}
+    {"external_id": "emp-101", "full_name": "Романов Сергей Александрович", "event_type": "hired", "date": "2026-12-01", "department": "Кафедра №16"},
+    {"external_id": "emp-102", "full_name": "Васильева Ксения Павловна", "event_type": "hired", "date": "2026-12-01", "department": "Управление научных исследований"}
   ]
 }
