@@ -192,7 +192,7 @@ const EXAMPLE_HR = `[
 ]`;
 
 const EXAMPLE_STUDY = `[
-  {"external_id": "stu-003", "full_name": "Сидорова Мария Ивановна", "event_type": "expelled", "date": "2026-12-09", "department": "ФБИУКС"}
+  {"external_id": "stu-003", "full_name": "Сидорова Мария Ивановна", "event_type": "expelled", "date": "2026-12-09", "department": "Б23-201"}
 ]`;
 
 // ---------- Люди и карты ----------

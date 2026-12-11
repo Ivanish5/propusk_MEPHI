@@ -4,7 +4,7 @@
   "exported_at": "2026-12-10T11:20:00+03:00",
   "comment": "Выпуск 2026. Основание доступа утрачено — пропуска блокируются автоматически (R-03).",
   "events": [
-    {"external_id": "stu-007", "full_name": "Жукова Анна Дмитриевна", "event_type": "graduated", "date": "2026-12-10", "department": "КТИ, группа К22-208"},
-    {"external_id": "stu-008", "full_name": "Семёнов Илья Викторович", "event_type": "graduated", "date": "2026-12-10", "department": "ФБИУКС, группа Б21-101"}
+    {"external_id": "stu-007", "full_name": "Жукова Анна Дмитриевна", "event_type": "graduated", "date": "2026-12-10", "department": "М24-201"},
+    {"external_id": "stu-008", "full_name": "Семёнов Илья Викторович", "event_type": "graduated", "date": "2026-12-10", "department": "М24-202"}
   ]
 }
