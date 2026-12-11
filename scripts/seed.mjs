@@ -98,15 +98,25 @@ async function seedPerson(source, externalId, fullName, category, department, ca
 console.log('Сидирование ЭП МИФИ…');
 for (const [u, p, n, r] of USERS) await upsertUser(u, p, n, r);
 
+// Зоны доступа (R-05): кампус — всем; корпус на Тульской и лабораторный корпус — части сотрудников;
+// общежития 1-4 — части студентов (по кругу, чтобы в демо были разные профили).
+const ZONES = ['кампус', 'корпус на Тульской', 'лабораторный корпус', 'общежитие 1', 'общежитие 2', 'общежитие 3', 'общежитие 4'];
+const TULSKAYA_DEPTS = ['Кафедра №71', 'Столовая №1', 'АХО'];
+const LAB_DEPTS = ['ЦИТ', 'Инженерная служба', 'Служба ИБ'];
+
 for (const [i, [id, name, dept, photo]] of EMPLOYEES.entries()) {
-  await seedPerson('hr', id, name, 'employee', dept, String(100001 + i), ['base:campus'], true, true, photo ? `/avatars/${photo}` : null);
+  const zones = [ZONES[0]];
+  if (TULSKAYA_DEPTS.includes(dept)) zones.push(ZONES[1]);
+  if (LAB_DEPTS.includes(dept)) zones.push(ZONES[2]);
+  await seedPerson('hr', id, name, 'employee', dept, String(100001 + i), zones, true, true, photo ? `/avatars/${photo}` : null);
 }
 for (const [i, [id, name, dept, photo]] of STUDENTS.entries()) {
-  await seedPerson('study', id, name, 'student', dept, String(200001 + i), ['base:campus'], true, true, photo ? `/avatars/${photo}` : null);
+  const zones = [ZONES[0], ZONES[3 + (i % 4)]];
+  await seedPerson('study', id, name, 'student', dept, String(200001 + i), zones, true, true, photo ? `/avatars/${photo}` : null);
 }
 
 // Карта, неизвестная СКУД (демо отчёта расхождений и очереди команд)
-await seedPerson('hr', 'emp-900', 'Тестов Карточка Безскудовна', 'employee', 'Тестовый отдел', '999001', ['base:campus'], false, false);
+await seedPerson('hr', 'emp-900', 'Тестов Карточка Безскудовна', 'employee', 'Тестовый отдел', '999001', ['кампус'], false, false);
 // Зависшая карта только на стороне СКУД (демо отчёта расхождений)
 await sql`
   insert into skud_cards (card_number, active) values ('888001', true)
