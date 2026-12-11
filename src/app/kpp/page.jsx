@@ -65,6 +65,11 @@ export default function KppPage() {
         <div className="card">
           <h1 style={{ marginTop: 0 }}>Проверка пропуска</h1>
           <p className="muted">Введите номер карты. Просмотр статуса — только чтение (R-10, NFR-03).</p>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Отказ возможен, если: карта заблокирована; основание пропуска утрачено — увольнение,
+            отчисление, выпуск (R-04); гостевой пропуск действует на другую дату (AC-4); карта не
+            известна или заблокирована в СКУД (R-08).
+          </p>
           <form onSubmit={check} className="kpp-input">
             <input
               value={cardNumber}
